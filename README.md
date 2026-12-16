@@ -1,34 +1,45 @@
 # hyprland-screenshot
 
-A fast, flexible screenshot tool for Hyprland using `grim`, `slurp`, `wayfreeze`, `wl-copy`, and `hyprctl`.
+A Hyprland-native screenshot tool featuring a **zero-freeze compositor plugin (`hyprselect`)** so website dropdowns, autocomplete menus, `:hover` tooltips, right-click menus, and playing videos stay completely live and open while you drag your selection.
 
 AUR: https://aur.archlinux.org/packages/hyprland-screenshot
 
 ## Features
 
-- **Frozen area selection (`-m area`)** — freezes all monitors with `wayfreeze` before `slurp` steals focus so website dropdowns, autocomplete menus, tooltips, and context menus stay open while selecting. Pass `--no-freeze` to disable freezing.
-- **Cursor-aware monitor capture (`-m monitor`)** — matches `hyprctl cursorpos -j` against monitor bounds (safe across Hyprland's dynamic monitor IDs, negative monitor coordinates, scaling, and rotation).
-- **Window (`-m window`)** and **All monitors (`-m all`)** modes.
-- Notifications with preview + `Open Image` / `Show Folder` actions, clipboard copy, shutter sound, quiet mode, and custom filenames.
-
-## Recommended Hyprland 0.57+ (`hyprland.lua`) Layer Rules
-
-Disable fade animations on `selection` (`slurp`) and `wayfreeze` so the selection overlay never leaves a fade tint in captured screenshots:
-
-```lua
-for _, ns in ipairs({ "selection", "wayfreeze" }) do
-    hl.layer_rule({
-        name    = "no-anim-" .. ns,
-        match   = { namespace = ns },
-        no_anim = true,
-    })
-end
-```
+- **Zero-freeze live area selection (`hyprselect` plugin for Hyprland 0.57+):**
+  - Intercepts pointer motion, clicks, scroll, and `Esc` inside Hyprland's `EventBus` before clients receive `wl_pointer::leave` / `wl_keyboard::leave`.
+  - Draws the dim overlay + selection border directly in Hyprland's native render pass (`RENDER_LAST_MOMENT`), automatically hidden from `grim` / screenshare frames (`m_renderingCapture`).
+  - Waits one clean `RENDER_POST` frame on affected monitors before delivering coordinates to `grim`.
+  - Cancel anytime with `Esc` or right-click.
+- **Automatic fallback (`wayfreeze` + `slurp`):** If the `hyprselect` plugin isn't loaded (or `--no-plugin` is passed), automatically falls back to `wayfreeze` + `slurp`.
+- **Cursor-aware monitor capture (`-m monitor`):** Matches `hyprctl cursorpos -j` against monitor bounds (immune to Hyprland's dynamic monitor IDs, negative monitor coordinates, scaling, and rotation).
+- **Window (`-m window`)** and **All monitors (`-m all`)** modes, notifications with actions, clipboard copy, and shutter sound.
 
 ## Installation
+
+### 1. Install CLI package (AUR)
 
 ```bash
 yay -S hyprland-screenshot
 ```
 
-(`wayfreeze` is pulled automatically as a dependency.)
+### 2. Enable the zero-freeze `hyprselect` Hyprland plugin (`hyprpm`)
+
+```bash
+hyprpm update
+hyprpm add https://github.com/M-Maciej/hyprland-screenshot
+hyprpm enable hyprselect
+hyprpm reload
+```
+
+Verify it is active (should print `pong`):
+
+```bash
+hyprctl hyprselect ping
+```
+
+Add to your `hyprland.lua` autostart so the plugin reloads on login:
+
+```lua
+hl.exec_cmd("hyprpm reload -n")
+```

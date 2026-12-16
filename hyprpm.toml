@@ -1,0 +1,11 @@
+[repository]
+name = "hyprland-screenshot"
+authors = ["M-Maciej"]
+
+[hyprselect]
+description = "Zero-freeze compositor-native region selector for hyprland-screenshot (keeps dropdowns, hover menus, and popups open)"
+authors = ["M-Maciej"]
+output = "plugin/hyprselect.so"
+build = [
+    "make -C plugin all",
+]

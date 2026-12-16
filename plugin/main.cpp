@@ -363,6 +363,9 @@ static IPC::Socket1::SResponse onHyprSelectCmd(const IPC::Socket1::SRequest& req
     if (args == "ping" || args.empty())
         return "pong";
 
+    if (args == "version")
+        return "1.2.1";
+
     if (args == "cancel") {
         flushPendingResult();
         finishSelection("cancelled", false);
@@ -424,7 +427,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("[hyprselect] Failed to register hyprctl command");
     }
 
-    return {"hyprselect", "Zero-freeze compositor-native region selector for hyprland-screenshot", "M-Maciej", "1.2.0"};
+    return {"hyprselect", "Zero-freeze compositor-native region selector for hyprland-screenshot", "M-Maciej", "1.2.1"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

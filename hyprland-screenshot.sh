@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-VERSION="1.2.0"
+VERSION="1.2.1"
 DEFAULT_MODE="area"
 DEFAULT_PREFIX="Screenshot"
 DEFAULT_LOCATION="$HOME/Screenshots"
 LOGFILE="${XDG_CACHE_HOME:-$HOME/.cache}/hyprland-screenshot.log"
 PIDFILE="${XDG_RUNTIME_DIR:-/tmp}/hyprland-screenshot.pid"
+PLUGIN_PATH="${HYPRLAND_SCREENSHOT_PLUGIN:-/usr/lib/hyprland-screenshot/hyprselect.so}"
+PLUGIN_FAIL_STAMP="${XDG_RUNTIME_DIR:-/tmp}/hyprselect-load-failed-${HYPRLAND_INSTANCE_SIGNATURE:-default}.stamp"
 
 mkdir -p "$(dirname "$LOGFILE")"
 echo -e "\n=== $(date '+%F %T.%3N') - Starting screenshot (v$VERSION) ===" >> "$LOGFILE"
@@ -96,7 +98,7 @@ Options:
   -s, --sound      on|off      Enable or disable shutter sound (default: on)
       --freeze                 Freeze screen with wayfreeze when plugin is not loaded (default: on)
       --no-freeze              Disable screen freeze during slurp fallback
-      --no-plugin              Skip hyprselect compositor plugin even if loaded
+      --no-plugin              Disable hyprselect compositor plugin auto-load and use slurp
   -q, --quiet                  Suppress notifications
   -v, --version                Print version and exit
   -h, --help                   Show this help message and exit
@@ -177,9 +179,36 @@ get_cursor_monitor() {
   printf '%s\n' "$monitor"
 }
 
-# === Helper: check whether the hyprselect compositor plugin is loaded ===
-hyprselect_available() {
-  [[ "$USE_PLUGIN" == "true" ]] && [[ "$(hyprctl hyprselect ping 2>/dev/null | tr -d '[:space:]')" == "pong" ]]
+# === Helper: ensure the hyprselect compositor plugin is loaded (auto-loads once per session/binary) ===
+ensure_hyprselect_loaded() {
+  [[ "$USE_PLUGIN" == "true" ]] || return 1
+
+  if [[ "$(hyprctl hyprselect ping 2>/dev/null | tr -d '[:space:]')" == "pong" ]]; then
+    return 0
+  fi
+
+  [[ -f "$PLUGIN_PATH" ]] || return 1
+
+  # Cache a load failure per Hyprland instance + plugin binary mtime/size so ABI mismatches
+  # after a Hyprland upgrade don't spam error notifications on every screenshot.
+  local plugin_sig
+  plugin_sig=$(stat -c '%Y-%s' "$PLUGIN_PATH" 2>/dev/null || echo "0")
+  if [[ -f "$PLUGIN_FAIL_STAMP" ]] && [[ "$(cat "$PLUGIN_FAIL_STAMP" 2>/dev/null || true)" == "$plugin_sig" ]]; then
+    echo "Skipping hyprselect auto-load (cached failure for $plugin_sig; rebuild package after Hyprland update)" >> "$LOGFILE"
+    return 1
+  fi
+
+  echo "Auto-loading hyprselect plugin from $PLUGIN_PATH" >> "$LOGFILE"
+  hyprctl plugin load "$PLUGIN_PATH" >>"$LOGFILE" 2>&1 || true
+
+  if [[ "$(hyprctl hyprselect ping 2>/dev/null | tr -d '[:space:]')" == "pong" ]]; then
+    rm -f "$PLUGIN_FAIL_STAMP"
+    return 0
+  fi
+
+  printf '%s\n' "$plugin_sig" > "$PLUGIN_FAIL_STAMP"
+  echo "hyprselect failed to load (if Hyprland was updated, run: yay -S --rebuild hyprland-screenshot). Falling back to wayfreeze + slurp." >> "$LOGFILE"
+  return 1
 }
 
 # === Helper: live zero-freeze area selection via hyprselect plugin (sets GEOM directly in main shell) ===
@@ -258,7 +287,7 @@ case "$MODE" in
   area)
     GEOM=""
     USED_PLUGIN="false"
-    if hyprselect_available; then
+    if ensure_hyprselect_loaded; then
       echo "Using hyprselect compositor plugin (live zero-freeze selection)" >> "$LOGFILE"
       if select_area_hyprselect; then
         USED_PLUGIN="true"
@@ -267,7 +296,7 @@ case "$MODE" in
       fi
     fi
 
-    # Fallback to wayfreeze + slurp when hyprselect plugin is not loaded
+    # Fallback to wayfreeze + slurp when hyprselect plugin is unavailable
     if [[ "$USED_PLUGIN" == "false" ]]; then
       if [[ "$FREEZE" == "true" ]] && command -v wayfreeze &>/dev/null; then
         echo "Freezing screen with wayfreeze before slurp" >> "$LOGFILE"
